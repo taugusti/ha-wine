@@ -22,7 +22,7 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
 import settings
@@ -88,10 +88,14 @@ def fetch(key, now=None):
     now = now or datetime.now(timezone.utc)
     start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     today = now.strftime("%Y-%m-%d")
+    # An explicit end (start of tomorrow, UTC): without it Anthropic rejects the range on the 1st of the month,
+    # when start and "now" round to the same day bucket.
+    end = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
     per = {}
     page = None
     for _ in range(20):  # a month is at most 31 buckets; guard against endless paging
-        q = {"starting_at": start.strftime("%Y-%m-%dT%H:%M:%SZ"), "bucket_width": "1d", "limit": 31,
+        q = {"starting_at": start.strftime("%Y-%m-%dT%H:%M:%SZ"), "ending_at": end.strftime("%Y-%m-%dT%H:%M:%SZ"),
+             "bucket_width": "1d", "limit": 31,
              "group_by[]": "workspace_id"}
         if page:
             q["page"] = page

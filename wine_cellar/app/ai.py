@@ -277,13 +277,21 @@ def merge_windows(s, windows, found):
             s["uncertain_fields"].remove(k)
 
 
+# Fields the AI must always answer (it answers "" or 0 when it does not know; _clean() turns those into None).
+# Claude's structured output allows at most 24 optional fields, so the core identification fields are required.
+REQUIRED = ("description", "producer", "vintage", "country", "region", "grapes", "wine_type", "size_cl",
+            "drink_from_age", "drink_to_age", "confidence")
+
+
 def structure():
-    """STRUCTURE with the configured currency and market in the price description."""
+    """STRUCTURE with the configured currency and market in the price description, core fields required."""
     st = settings.get()
-    d = dict(STRUCTURE)
+    d = {k: dict(v) for k, v in STRUCTURE.items()}
     d["list_price"] = _n(f"Estimated typical retail price in {settings.local_shops(st)} for ONE bottle of this size, "
                          f"in {st['currency']} incl. VAT, excluding shipping and without quantity discounts; "
                          "0 if you cannot estimate it")
+    for k in REQUIRED:
+        d[k]["required"] = True
     return d
 
 
@@ -358,11 +366,11 @@ def _n(desc):
 
 STRUCTURE = {
     "description": _t("Display name: producer + wine name + vintage in one line, e.g. 'Château Gaudin Pauillac 2019'. Prefix 'MAGNUM ' for 150 cl."),
-    "producer": _t("Producer / estate (what you would search for to find more wines from the same producer)"),
+    "producer": _t("Producer / estate (what you would search for to find more wines from the same producer); empty if unknown"),
     "vintage": _n("Vintage year, or 0 if non-vintage/unknown"),
-    "country": _t("Country"),
-    "region": _t("Region from broad to narrow, comma separated, e.g. 'Bordeaux, Saint-Emilion'"),
-    "grapes": _t("Grape varieties, comma separated, no percentages"),
+    "country": _t("Country; empty if unknown"),
+    "region": _t("Region from broad to narrow, comma separated, e.g. 'Bordeaux, Saint-Emilion'; empty if unknown"),
+    "grapes": _t("Grape varieties, comma separated, no percentages; empty if unknown"),
     "wine_type": _t("One of: red, white, rosé, sparkling, dessert, fortified"),
     "size_cl": _n("Bottle size in cl (75, 150 for magnum, 37.5 for half bottle)"),
     "drink_from_age": _n("Drinking window start, in years after the vintage (when the wine is open and enjoyable)"),
