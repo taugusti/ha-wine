@@ -174,12 +174,14 @@ def stats():
         by_vintage[str(w["vintage"] or "unknown")] = by_vintage.get(str(w["vintage"] or "unknown"), 0) + n
         by_country[w["country"] or "unknown"] = by_country.get(w["country"] or "unknown", 0) + n
     flow = {}
-    for r in db.con().execute("SELECT substr(date,1,4) y, SUM(CASE WHEN qty>0 THEN qty ELSE 0 END), "
-                              "SUM(CASE WHEN qty<0 THEN -qty ELSE 0 END) FROM movement GROUP BY y ORDER BY y"):
-        flow[r[0]] = {"in": r[1], "out": r[2]}
+    # stock counts are corrections, not bottles bought or drunk (1.39): kept apart as "counted"
+    for r in db.con().execute("SELECT substr(date,1,4) y, SUM(CASE WHEN kind!='count' AND qty>0 THEN qty ELSE 0 END), "
+                              "SUM(CASE WHEN kind!='count' AND qty<0 THEN -qty ELSE 0 END), "
+                              "SUM(CASE WHEN kind='count' THEN qty ELSE 0 END) FROM movement GROUP BY y ORDER BY y"):
+        flow[r[0]] = {"in": r[1], "out": r[2], "counted": r[3]}
     running = 0
     for yr in sorted(flow):
-        running += flow[yr]["in"] - flow[yr]["out"]
+        running += flow[yr]["in"] - flow[yr]["out"] + flow[yr]["counted"]
         flow[yr]["ultimo"] = running
     value = sum((w["list_price"] or w["purchase_price"] or 0) * w["stock"] for w in wines)
     cost = sum((w["purchase_price"] or 0) * w["stock"] for w in wines)
@@ -223,8 +225,9 @@ def movement_log(q):
     except ValueError:
         limit, offset = 200, 0
     return {"total": len(rows),
-            "in": sum(r["qty"] for r in rows if r["qty"] > 0),
-            "out": -sum(r["qty"] for r in rows if r["qty"] < 0),
+            "in": sum(r["qty"] for r in rows if r["qty"] > 0 and r["kind"] != "count"),
+            "out": -sum(r["qty"] for r in rows if r["qty"] < 0 and r["kind"] != "count"),
+            "counted": sum(r["qty"] for r in rows if r["kind"] == "count"),
             "items": rows[offset:offset + limit]}
 
 
@@ -561,7 +564,7 @@ class H(BaseHTTPRequestHandler):
             wid = cur.lastrowid
             relink_orphans(wid, data.get("barcode"))
             if data.get("initial_qty"):
-                n = int(data["initial_qty"])
+                n = abs(int(data["initial_qty"]))
                 c.execute("INSERT INTO movement (wine_id, barcode, date, qty, kind, source, created_at) VALUES (?,?,?,?,?,'app',?)",
                           (wid, data.get("barcode"), data.get("date") or date.today().isoformat(), n, "in", ts))
             changed()
@@ -604,13 +607,19 @@ class H(BaseHTTPRequestHandler):
             kind = d.get("kind")
             day = d.get("date") or date.today().isoformat()
             cnt = None
+            have = stock_of(wid)
             if kind == "count":
                 cnt = int(d["count"])
-                qty = cnt - stock_of(wid)
+                if cnt < 0:
+                    raise ValueError("The stock cannot be below 0.")
+                qty = cnt - have
             elif kind == "in":
                 qty = abs(int(d.get("qty") or 1))
             elif kind == "out":
                 qty = -abs(int(d.get("qty") or 1))
+                if have + qty < 0:   # the stock may never go below 0 (1.39)
+                    raise ValueError("No bottles in stock." if have <= 0 else
+                                     f"Only {have} bottle{'' if have == 1 else 's'} in stock.")
             else:
                 raise ValueError("Unknown movement type")
             c.execute("INSERT INTO movement (wine_id, barcode, date, qty, kind, count_value, note, source, created_at)"
@@ -621,6 +630,9 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, movement_log(q))
         m2 = re.fullmatch(r"/api/movements/(\d+)", path)
         if m2 and method == "DELETE":
+            mv = c.execute("SELECT wine_id, qty FROM movement WHERE id=?", (m2[1],)).fetchone()
+            if mv and mv["wine_id"] and stock_of(mv["wine_id"]) - mv["qty"] < 0:
+                raise ValueError("Deleting this movement would bring the stock below 0.")
             c.execute("DELETE FROM movement WHERE id=?", (m2[1],))
             changed()
             return self.send(200, {"ok": True})

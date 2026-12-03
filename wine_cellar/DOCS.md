@@ -157,6 +157,8 @@ is shown under Barcode in the wine overview, so you can print a label for the bo
 
 The History tab lists every stock movement in the cellar, newest first and grouped by day: bottles checked in and out and stock counts, from the app and from Excel. Movements recorded in the app show the time of day. Search on wine, producer, vintage or barcode, and filter on type, source and period. The line at the top shows how many movements and bottles in and out the selection covers. Click a line to open the wine; a movement is deleted from the wine's own *Movements* list.
 
+The stock never goes below 0: you cannot check out more bottles than are in stock. To correct the number of bottles without it counting as drunk or bought, open a wine, unfold *Stock count · other date* under the stock box, enter the actual number and press *Set stock to quantity*. Counts are shown apart from In and Out in Statistics and History.
+
 ## Home Assistant sensors
 
 The app keeps these sensors updated:

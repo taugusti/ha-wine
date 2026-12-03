@@ -530,4 +530,5 @@ ul.dropped s { color: var(--muted); }
 .hist .moves li.hrow:hover { background: var(--surface2); }
 .hist .q.pos { color: var(--ready); }
 .hist .q.neg { color: var(--over); }
+.hist .q.cnt { color: var(--muted); font-style: italic; }
 .hist input[type=date] { margin-left: 4px; }

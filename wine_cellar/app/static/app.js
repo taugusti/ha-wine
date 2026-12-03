@@ -417,12 +417,13 @@ async function openWine(id, preset = {}, keepScroll = 0, opts = {}) {
         <div class="stockrow">
           <div class="bignum">${w.stock}<small>${w.stock === 1 ? "bottle" : "bottles"}</small></div>
           <div class="stepper"><button type="button" class="btn icon" data-step="-1" aria-label="Fewer">−</button><input type="number" id="mvQty" value="1" min="0" inputmode="numeric" aria-label="Quantity"><button type="button" class="btn icon" data-step="1" aria-label="More">+</button></div>
-          <button class="btn primary" data-mv="out">Out</button>
+          <button class="btn primary" data-mv="out" ${w.stock > 0 ? "" : 'disabled title="No bottles in stock"'}>Out</button>
           <button class="btn" data-mv="in">In</button>
         </div>
-        <details class="more"><summary>Date, stock count</summary>
+        <details class="more" id="mvMore"><summary>Stock count · other date</summary>
           <div class="row"><label class="small">Date <input type="date" id="mvDate" value="${today()}"></label>
-          <button class="btn" data-mv="count" title="Set the stock to the given quantity">Set stock to quantity</button></div>
+          <button class="btn" data-mv="count" title="Set the stock to the quantity above">Set stock to quantity</button></div>
+          <p class="small muted">A stock count sets the number of bottles to the quantity above. It corrects the stock and does not count as bottles drunk or bought.</p>
         </details>
       </div>
       <div class="card ov" id="ov"></div>`}
@@ -517,6 +518,11 @@ async function openWine(id, preset = {}, keepScroll = 0, opts = {}) {
   if (!isNew) renderOverview();
   snapshotForm(); updateDirty();
   if (keepScroll) d.scrollTop = keepScroll;
+  $("#mvMore")?.addEventListener("toggle", (e) => {
+    const q = $("#mvQty"); if (!q) return;
+    q.value = e.target.open ? (wines.find((x) => x.id === current.id)?.stock ?? w.stock) : 1;
+    if (e.target.open) q.select();
+  });
   if (opts.checkout && !isNew) {   // opened by scanning a bottle: go straight to taking it out
     const sc = $("#drawer .stockc");
     sc.classList.add("checkout"); current.checkout = true;
@@ -911,6 +917,8 @@ async function saveWine(opt = {}) {
 async function move(kind) {
   const n = parseInt($("#mvQty").value, 10);
   if (!Number.isFinite(n) || n < 0 || (kind !== "count" && n === 0)) { toast("Enter a valid quantity"); return; }
+  const have = wines.find((x) => x.id === current.id)?.stock ?? current.stock ?? 0;
+  if (kind === "out" && n > have) { toast(have > 0 ? `Only ${have === 1 ? "1 bottle" : have + " bottles"} in stock` : "No bottles in stock"); return; }
   try {
     const r = await send("api/movements", "POST", { wine_id: current.id, kind, qty: n, count: n, date: $("#mvDate").value });
     if (current.checkout && kind === "out" && !isDirty()) {   // scanned bottle taken out: done
@@ -925,7 +933,7 @@ async function move(kind) {
 function reopenKeepingEdits() {
   if (!isDirty()) { openWine(current.id, {}, $("#drawer").scrollTop); return; }
   const w = wines.find((x) => x.id === current.id);
-  if (w) { $("#drawer .bignum").firstChild.textContent = w.stock; current.stock = w.stock; renderOverview(); }
+  if (w) { $("#drawer .bignum").firstChild.textContent = w.stock; current.stock = w.stock; $("#drawer [data-mv=out]").disabled = !(w.stock > 0); renderOverview(); }
 }
 
 $("#drawer").addEventListener("click", async (e) => {
@@ -1129,7 +1137,7 @@ async function loadHist(more = false) {
   histTotal = r.total;
   const sum = $("#hsum"); if (!sum) return;
   sum.innerHTML = histTotal
-    ? `${histTotal} movement${histTotal === 1 ? "" : "s"} · <b>+${r.in}</b> in · <b>−${r.out}</b> out` + (histItems.length < histTotal ? ` <span class="muted">(showing ${histItems.length})</span>` : "")
+    ? `${histTotal} movement${histTotal === 1 ? "" : "s"} · <b>+${r.in}</b> in · <b>−${r.out}</b> out` + (r.counted ? ` · ${r.counted > 0 ? "+" : "−"}${Math.abs(r.counted)} from stock counts` : "") + (histItems.length < histTotal ? ` <span class="muted">(showing ${histItems.length})</span>` : "")
     : '<span class="muted">No movements match.</span>';
   let lastDay = "";
   $("#hlist").innerHTML = histItems.map((m) => {
@@ -1140,8 +1148,8 @@ async function loadHist(more = false) {
       : `<span class="muted">Unknown wine · barcode ${esc(m.barcode || "?")}</span>`;
     return `${head}<li class="${m.wine_id ? "hrow" : ""}" ${m.wine_id ? `data-openw="${m.wine_id}"` : ""}>
       <span class="muted">${time || ""}</span>
-      <span class="q ${m.qty > 0 ? "pos" : m.qty < 0 ? "neg" : ""}">${m.qty > 0 ? "+" : ""}${m.qty}</span>
-      <span>${name}<br><span class="small muted">${KIND[m.kind] || m.kind}${m.kind === "count" ? ` (${m.count_value} bottles)` : ""}${m.note ? " · " + esc(m.note) : ""}${m.source === "excel" ? '<span class="tag">Excel</span>' : ""}</span></span>
+      <span class="q ${m.kind === "count" ? "cnt" : m.qty > 0 ? "pos" : m.qty < 0 ? "neg" : ""}">${m.qty > 0 ? "+" : ""}${m.qty}</span>
+      <span>${name}<br><span class="small muted">${m.kind === "count" ? `Stock count: set to ${m.count_value ?? "?"} bottles` : KIND[m.kind] || m.kind}${m.note ? " · " + esc(m.note) : ""}${m.source === "excel" ? '<span class="tag">Excel</span>' : ""}</span></span>
       <span></span></li>`;
   }).join("");
   $("#hmore").hidden = histItems.length >= histTotal;
@@ -1198,8 +1206,9 @@ async function renderStats() {
       <div class="panel"><h2>Bottles by vintage</h2>${bars(s.by_vintage, { sortKey: ([a], [b]) => a.localeCompare(b) })}</div>
       <div class="panel"><h2>Bottles by country</h2>${bars(countries, { sortKey: ([, a], [, b]) => b - a })}</div>
       <div class="panel"><h2>In and out per year</h2>
-        <div style="overflow-x:auto"><table class="flow"><thead><tr><th>Year</th><th class="num">In</th><th class="num">Out</th><th class="num">Net</th><th class="num">Year end</th></tr></thead>
-        <tbody>${Object.entries(s.flow).map(([y, f]) => `<tr><td>${y}</td><td class="num">${f.in}</td><td class="num">${f.out}</td><td class="num">${f.in - f.out}</td><td class="num">${f.ultimo}</td></tr>`).join("")}</tbody></table></div>
+        <div style="overflow-x:auto"><table class="flow"><thead><tr><th>Year</th><th class="num">In</th><th class="num">Out</th><th class="num" title="Corrections from stock counts">Counted</th><th class="num">Net</th><th class="num">Year end</th></tr></thead>
+        <tbody>${Object.entries(s.flow).map(([y, f]) => `<tr><td>${y}</td><td class="num">${f.in}</td><td class="num">${f.out}</td><td class="num">${f.counted ? (f.counted > 0 ? "+" : "") + f.counted : ""}</td><td class="num">${f.in - f.out + (f.counted || 0)}</td><td class="num">${f.ultimo}</td></tr>`).join("")}</tbody></table></div>
+        <p class="muted small">Out = bottles checked out (drunk). Stock counts only correct the stock and are shown under Counted.</p>
       </div>
     </div>`;
 }

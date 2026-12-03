@@ -1,3 +1,7 @@
+# 1.39.0
+- **The stock can no longer go below 0.** Checking out more bottles than are in stock is refused ("Only 2 bottles in stock"), the Out button is greyed out at 0 bottles, a stock count cannot be negative, and a movement cannot be deleted if that would bring the stock below 0. Also enforced in the API.
+- **Stock counts are corrections, not bottles drunk.** The section under the stock box is now called *Stock count · other date*. Opening it fills in today's stock, so you only change the number and press *Set stock to quantity*. Statistics show count corrections in their own *Counted* column instead of under In/Out. History shows them as "Stock count: set to N bottles" in grey and totals them separately. Offers already counted only check-outs as bottles drunk.
+
 # 1.38.0
 - Filter on barcode: the filter sheet has a new *Barcode* group with *No barcode* and *Has barcode*, e.g. to find the wines that still need a label. Shown as a chip like the other filters and remembered.
 
